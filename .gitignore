@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.venv/
+venv/
+env/
+
+# Runtime logs
+logs/
+*.log
+
+# Local editor and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Training workspace kept locally, excluded from the frontend/backend release repo.
+ml/
+
+# Local research and dataset notes, not part of the deployable MVP docs.
+docs/mahjong-datasets.md
+docs/vision-backend-plan.md
+
+# Root pretrained checkpoint used during training; release model lives in backend/models/best.pt.
+yolo11n.pt
+
+# Keep the published inference model.
+!backend/models/
+!backend/models/best.pt

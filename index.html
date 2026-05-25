@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>日麻拍照算点 MVP</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <button class="icon-btn" id="backBtn" title="返回">‹</button>
+    <div>
+      <strong>日麻拍照算点</strong>
+      <span id="viewLabel">首页</span>
+    </div>
+    <button class="icon-btn" id="settingsBtn" title="规则设置">⚙</button>
+  </header>
+
+  <main id="app"></main>
+
+  <template id="tileButtonTemplate">
+    <button class="tile-btn" type="button"></button>
+  </template>
+
+  <script src="./app.js"></script>
+</body>
+</html>
