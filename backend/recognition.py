@@ -5,11 +5,18 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-import numpy as np
 from PIL import Image, ImageOps
 from ultralytics import YOLO
 
-from .config import DEFAULT_CONFIDENCE, DEFAULT_DEVICE, DEFAULT_IMAGE_SIZE, DEFAULT_MODEL_PATH
+from .config import (
+    DEFAULT_CONFIDENCE,
+    DEFAULT_DEVICE,
+    DEFAULT_IMAGE_SIZE,
+    DEFAULT_MAX_DETECTIONS,
+    DEFAULT_MODEL_PATH,
+    DEFAULT_NMS_IOU,
+    DEFAULT_PREPROCESS_MAX_SIDE,
+)
 
 
 @dataclass(frozen=True)
@@ -65,14 +72,27 @@ class MahjongTileRecognizer:
         *,
         conf: float = DEFAULT_CONFIDENCE,
         imgsz: int = DEFAULT_IMAGE_SIZE,
+        iou: float = DEFAULT_NMS_IOU,
+        max_det: int = DEFAULT_MAX_DETECTIONS,
         max_tiles: int | None = 14,
+        preprocess_max_side: int = DEFAULT_PREPROCESS_MAX_SIDE,
     ) -> dict[str, Any]:
         image = ImageOps.exif_transpose(image).convert("RGB")
-        width, height = image.size
+        original_width, original_height = image.size
+        inference_image = resize_for_inference(image, preprocess_max_side)
+        inference_width, inference_height = inference_image.size
+        scale_x = original_width / inference_width
+        scale_y = original_height / inference_height
         result = self.model.predict(
-            source=np.asarray(image),
+            # Pass the PIL image directly. Ultralytics treats numpy arrays as
+            # OpenCV-style BGR images, while this image is RGB after PIL/EXIF
+            # normalization; using PIL avoids a silent channel swap.
+            source=inference_image,
             imgsz=imgsz,
             conf=conf,
+            iou=iou,
+            agnostic_nms=True,
+            max_det=max_det,
             device=self.device,
             verbose=False,
         )[0]
@@ -83,7 +103,8 @@ class MahjongTileRecognizer:
             for box in result.boxes:
                 class_id = int(box.cls.item())
                 tile = names[class_id]
-                xyxy = tuple(float(v) for v in box.xyxy[0].tolist())
+                x1, y1, x2, y2 = (float(v) for v in box.xyxy[0].tolist())
+                xyxy = (x1 * scale_x, y1 * scale_y, x2 * scale_x, y2 * scale_y)
                 detections.append(Detection(tile=tile, confidence=float(box.conf.item()), bbox=xyxy))
 
         # A winning hand photo is expected to be laid out mostly left-to-right.
@@ -95,11 +116,32 @@ class MahjongTileRecognizer:
             "ok": True,
             "hand": [item.tile for item in selected],
             "detections": [item.to_dict() for item in detections],
-            "image": {"width": width, "height": height},
+            "image": {
+                "width": original_width,
+                "height": original_height,
+                "inferenceWidth": inference_width,
+                "inferenceHeight": inference_height,
+            },
             "model": {
                 "path": str(self.model_path),
                 "device": self.device,
                 "confidence": conf,
                 "imageSize": imgsz,
+                "iou": iou,
+                "agnosticNms": True,
+                "maxDetections": max_det,
+                "preprocessMaxSide": preprocess_max_side,
             },
         }
+
+
+def resize_for_inference(image: Image.Image, max_side: int) -> Image.Image:
+    if max_side <= 0:
+        return image
+    width, height = image.size
+    longest = max(width, height)
+    if longest <= max_side:
+        return image
+    scale = max_side / longest
+    size = (max(1, round(width * scale)), max(1, round(height * scale)))
+    return image.resize(size, Image.Resampling.LANCZOS)

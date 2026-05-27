@@ -7,7 +7,16 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from PIL import Image, UnidentifiedImageError
 
-from .config import DEFAULT_CONFIDENCE, DEFAULT_IMAGE_SIZE, PROJECT_ROOT
+from .config import (
+    DEFAULT_CONFIDENCE,
+    DEFAULT_IMAGE_SIZE,
+    DEFAULT_MAX_DETECTIONS,
+    DEFAULT_NMS_IOU,
+    DEFAULT_PREPROCESS_MAX_SIDE,
+    MAX_IMAGE_PIXELS,
+    MAX_UPLOAD_BYTES,
+    PROJECT_ROOT,
+)
 from .recognition import MahjongTileRecognizer
 
 
@@ -33,6 +42,15 @@ def health() -> dict[str, object]:
         "device": recognizer.device,
         "modelPath": str(recognizer.model_path),
         "modelExists": recognizer.model_path.exists(),
+        "limits": {
+            "maxUploadBytes": MAX_UPLOAD_BYTES,
+            "maxImagePixels": MAX_IMAGE_PIXELS,
+            "preprocessMaxSide": DEFAULT_PREPROCESS_MAX_SIDE,
+            "imageSize": DEFAULT_IMAGE_SIZE,
+            "confidence": DEFAULT_CONFIDENCE,
+            "nmsIou": DEFAULT_NMS_IOU,
+            "maxDetections": DEFAULT_MAX_DETECTIONS,
+        },
     }
 
 
@@ -41,20 +59,31 @@ async def recognize(
     file: UploadFile = File(...),
     conf: float = Query(DEFAULT_CONFIDENCE, ge=0.01, le=1.0),
     imgsz: int = Query(DEFAULT_IMAGE_SIZE, ge=320, le=1280),
+    iou: float = Query(DEFAULT_NMS_IOU, ge=0.1, le=0.95),
     max_tiles: int = Query(14, ge=1, le=60),
+    max_det: int = Query(DEFAULT_MAX_DETECTIONS, ge=1, le=120),
 ) -> dict[str, object]:
     content_type = (file.content_type or "").lower()
     if content_type and not content_type.startswith("image/"):
         raise HTTPException(status_code=400, detail="Only image uploads are supported.")
 
     data = await file.read()
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail=f"Image file is too large. Limit is {MAX_UPLOAD_BYTES} bytes.")
+
     try:
         image = Image.open(io.BytesIO(data))
     except UnidentifiedImageError as exc:
         raise HTTPException(status_code=400, detail="Uploaded file is not a readable image.") from exc
+    width, height = image.size
+    if width * height > MAX_IMAGE_PIXELS:
+        raise HTTPException(
+            status_code=413,
+            detail=f"Image resolution is too large. Limit is {MAX_IMAGE_PIXELS} pixels.",
+        )
 
     try:
-        return recognizer.predict(image, conf=conf, imgsz=imgsz, max_tiles=max_tiles)
+        return recognizer.predict(image, conf=conf, imgsz=imgsz, iou=iou, max_det=max_det, max_tiles=max_tiles)
     except FileNotFoundError as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
